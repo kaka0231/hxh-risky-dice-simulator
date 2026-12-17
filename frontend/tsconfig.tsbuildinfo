@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/audio/dicesound.ts","./src/components/adminpanel.tsx","./src/components/leaderboardpanel.tsx","./src/components/riskydiceviewport.tsx","./src/lib/api.ts","./src/lib/sharecard.ts","./src/scene/riskydicescene.ts","./src/types/dice.ts"],"version":"5.9.3"}

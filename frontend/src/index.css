@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0d0b14;
+    color: #f4efe6;
+    font-family: "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+}
+
+.font-display {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.gi-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.gi-scroll::-webkit-scrollbar-track {
+  background: rgba(232, 195, 106, 0.05);
+}
+.gi-scroll::-webkit-scrollbar-thumb {
+  background: rgba(232, 195, 106, 0.28);
+  border-radius: 3px;
+}
+.gi-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(232, 195, 106, 0.48);
+}
