@@ -12,45 +12,43 @@ function createFaceTexture(
   label: "大吉" | "大凶",
   bgHex: string,
   textHex: string,
-  borderHex: string,
   isDaxiong: boolean
 ): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (ctx) {
+    // Smooth matte resin base matching Ichiban Kuji No.025 Risky Dice
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle radial sheen
-    const grad = ctx.createRadialGradient(size / 2, size * 0.56, 12, size / 2, size * 0.56, size * 0.6);
-    grad.addColorStop(0, isDaxiong ? "rgba(255,60,60,0.28)" : "rgba(255,235,180,0.22)");
-    grad.addColorStop(1, "rgba(0,0,0,0.25)");
+    // Subtle soft sheen across the center of each triangular face
+    const grad = ctx.createRadialGradient(size * 0.5, size * 0.58, 20, size * 0.5, size * 0.58, size * 0.55);
+    grad.addColorStop(0, "rgba(255,255,255,0.06)");
+    grad.addColorStop(1, "rgba(0,0,0,0.18)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Equilateral triangle border matching face UV
-    ctx.beginPath();
-    ctx.moveTo(size * 0.5, size * 0.14);
-    ctx.lineTo(size * 0.88, size * 0.84);
-    ctx.lineTo(size * 0.12, size * 0.84);
-    ctx.closePath();
-    ctx.strokeStyle = borderHex;
-    ctx.lineWidth = 7;
-    ctx.stroke();
-
-    // Kanji label centered at triangle centroid (x=0.5, y=0.61)
-    ctx.fillStyle = textHex;
-    ctx.font = '900 58px "Noto Serif TC", serif';
+    // Engraved kanji (大吉 in crisp white, 大凶 in crisp vermilion red on the SAME matte body)
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.61);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, size * 0.5, size * 0.62);
+    ctx.font = '900 124px "Noto Serif TC", "Yu Mincho", "PMingLiU", serif';
+
+    // Subtle debossed shadow for authentic molded Ichiban Kuji look
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.fillText(label, 3, 4);
+
+    ctx.fillStyle = isDaxiong ? "#DC2626" : textHex;
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -77,8 +75,8 @@ export class RiskyDiceScene {
   private rafId = 0;
   private resizeObserver: ResizeObserver;
 
-  private cameraTargetPos = new THREE.Vector3(0, 5.4, 7.6);
-  private cameraLookAt = new THREE.Vector3(0, 0.7, 0);
+  private cameraTargetPos = new THREE.Vector3(0, 7.6, 10.6);
+  private cameraLookAt = new THREE.Vector3(0, 0.35, 0);
 
   private onPhaseChange: (phase: RollPhase) => void;
   private onSettled: () => void;
@@ -95,8 +93,8 @@ export class RiskyDiceScene {
     this.onSettled = onSettled;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color("#0D0B14");
-    this.scene.fog = new THREE.FogExp2("#0D0B14", 0.045);
+    this.scene.background = new THREE.Color("#0E0C16");
+    this.scene.fog = new THREE.FogExp2("#0E0C16", 0.028);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -109,52 +107,135 @@ export class RiskyDiceScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.2;
     container.appendChild(this.renderer.domElement);
 
-    // Lighting
-    const ambient = new THREE.AmbientLight("#C7B8E8", 0.65);
+    // Studio Lighting to bring out matte black faceted bevels + large tray rim
+    const ambient = new THREE.AmbientLight("#D9D4EA", 0.95);
     this.scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight("#FFF3D6", 2.2);
-    keyLight.position.set(4.5, 9.5, 5.5);
+    const keyLight = new THREE.DirectionalLight("#FFF8EB", 2.4);
+    keyLight.position.set(5.5, 12.5, 6.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -8;
+    keyLight.shadow.camera.right = 8;
+    keyLight.shadow.camera.top = 8;
+    keyLight.shadow.camera.bottom = -8;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 25;
+    keyLight.shadow.camera.far = 30;
     this.scene.add(keyLight);
 
-    this.rimLight = new THREE.PointLight("#E8C36A", 3.0, 16);
-    this.rimLight.position.set(-3.5, 3.2, -2.5);
+    const fillLight = new THREE.DirectionalLight("#A5B4FC", 1.1);
+    fillLight.position.set(-6, 7, -5);
+    this.scene.add(fillLight);
+
+    this.rimLight = new THREE.PointLight("#E8C36A", 3.2, 22);
+    this.rimLight.position.set(-4.2, 4.5, -3.5);
     this.scene.add(this.rimLight);
 
-    // Greed Island Hexagonal Altar Table
-    const tableGeo = new THREE.CylinderGeometry(4.4, 4.8, 0.4, 6);
-    const tableMat = new THREE.MeshStandardMaterial({
-      color: "#171224",
-      roughness: 0.72,
-      metalness: 0.25,
+    // Dark surrounding table surface below the tray
+    const floorGeo = new THREE.PlaneGeometry(60, 60);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: "#0A0810",
+      roughness: 0.92,
+      metalness: 0.08,
     });
-    const table = new THREE.Mesh(tableGeo, tableMat);
-    table.position.y = -0.2;
-    table.receiveShadow = true;
-    this.scene.add(table);
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.55;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
 
-    // Golden Nen Aura Ring on the table
-    const ringGeo = new THREE.RingGeometry(2.35, 2.52, 6);
+    // Large Visible Octagonal Dice Tray (大骰盤) underneath the dice
+    const trayGroup = new THREE.Group();
+
+    // 1. Recessed velvet/felt tray floor (radius 5.4)
+    const trayFloorGeo = new THREE.CylinderGeometry(5.45, 5.65, 0.4, 8);
+    const trayFloorMat = new THREE.MeshStandardMaterial({
+      color: "#1B2A26", // Deep emerald-slate casino/G.I. felt so matte black dice pops clearly
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const trayFloor = new THREE.Mesh(trayFloorGeo, trayFloorMat);
+    trayFloor.position.y = -0.2;
+    trayFloor.receiveShadow = true;
+    trayGroup.add(trayFloor);
+
+    // 2. Raised octagonal outer tray wall (clearly visible dish rim)
+    const outerRadius = 6.0;
+    const innerRadius = 5.35;
+    const trayShape = new THREE.Shape();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const x = Math.cos(a) * outerRadius;
+      const y = Math.sin(a) * outerRadius;
+      if (i === 0) trayShape.moveTo(x, y);
+      else trayShape.lineTo(x, y);
+    }
+    trayShape.closePath();
+
+    const holePath = new THREE.Path();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const x = Math.cos(a) * innerRadius;
+      const y = Math.sin(a) * innerRadius;
+      if (i === 0) holePath.moveTo(x, y);
+      else holePath.lineTo(x, y);
+    }
+    holePath.closePath();
+    trayShape.holes.push(holePath);
+
+    const wallGeo = new THREE.ExtrudeGeometry(trayShape, {
+      depth: 0.85,
+      bevelEnabled: true,
+      bevelThickness: 0.1,
+      bevelSize: 0.08,
+      bevelSegments: 2,
+    });
+    wallGeo.rotateX(-Math.PI / 2);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: "#2C1F1A", // Rich dark walnut/mahogany wooden tray wall
+      roughness: 0.48,
+      metalness: 0.2,
+    });
+    const trayWall = new THREE.Mesh(wallGeo, wallMat);
+    trayWall.position.y = -0.25;
+    trayWall.castShadow = true;
+    trayWall.receiveShadow = true;
+    trayGroup.add(trayWall);
+
+    // 3. Subtle gold trim inlay along the top edge of the tray rim
+    const rimTrimGeo = new THREE.RingGeometry(5.48, 5.62, 8);
+    const rimTrimMat = new THREE.MeshStandardMaterial({
+      color: "#D4AF37",
+      roughness: 0.35,
+      metalness: 0.78,
+      side: THREE.DoubleSide,
+    });
+    const rimTrim = new THREE.Mesh(rimTrimGeo, rimTrimMat);
+    rimTrim.rotation.x = -Math.PI / 2;
+    rimTrim.rotation.z = Math.PI / 8;
+    rimTrim.position.y = 0.71;
+    trayGroup.add(rimTrim);
+
+    // 4. Inner subtle Nen circle on the tray floor
+    const ringGeo = new THREE.RingGeometry(3.55, 3.68, 32);
     const ringMat = new THREE.MeshBasicMaterial({
       color: "#E8C36A",
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.38,
     });
     this.auraRing = new THREE.Mesh(ringGeo, ringMat);
     this.auraRing.rotation.x = -Math.PI / 2;
     this.auraRing.position.y = 0.015;
-    this.scene.add(this.auraRing);
+    trayGroup.add(this.auraRing);
 
-    // Build 20-sided Risky Dice (IcosahedronGeometry with 19 Daji faces + 1 Daxiong face)
-    const { geometry, dajiNormal, daxiongNormal } = this.buildRiskyDiceGeometry(1.18);
+    this.scene.add(trayGroup);
+
+    // Build authentic 20-sided Ichiban Kuji Risky Dice (no harsh gold wireframe)
+    const { geometry, dajiNormal, daxiongNormal } = this.buildRiskyDiceGeometry(1.22);
     this.dajiNormal = dajiNormal;
     this.daxiongNormal = daxiongNormal;
 
@@ -162,15 +243,15 @@ export class RiskyDiceScene {
     this.diceMesh.castShadow = true;
     this.diceMesh.receiveShadow = true;
 
-    // Gold wireframe edges for crisp Ichiban Kuji faceted look
+    // Very subtle dark-satin edge highlight to keep facets readable like real molded resin
     const edges = new THREE.EdgesGeometry(geometry);
-    const lineMat = new THREE.LineBasicMaterial({ color: "#D4AF37", transparent: true, opacity: 0.65 });
-    const wireframe = new THREE.LineSegments(edges, lineMat);
-    this.diceMesh.add(wireframe);
+    const lineMat = new THREE.LineBasicMaterial({ color: "#4A4E5A", transparent: true, opacity: 0.32 });
+    const subtleEdges = new THREE.LineSegments(edges, lineMat);
+    this.diceMesh.add(subtleEdges);
 
     this.diceGroup = new THREE.Group();
     this.diceGroup.add(this.diceMesh);
-    this.diceGroup.position.set(0, 1.55, 0);
+    this.diceGroup.position.set(0, 1.85, 0);
     this.scene.add(this.diceGroup);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -204,13 +285,12 @@ export class RiskyDiceScene {
 
     for (let f = 0; f < faceCount; f++) {
       const i0 = f * 3;
-      // Assign crisp equilateral UV per triangle face
       uvs[(i0 + 0) * 2] = 0.5;
-      uvs[(i0 + 0) * 2 + 1] = 0.88;
-      uvs[(i0 + 1) * 2] = 0.1;
-      uvs[(i0 + 1) * 2 + 1] = 0.14;
-      uvs[(i0 + 2) * 2] = 0.9;
-      uvs[(i0 + 2) * 2 + 1] = 0.14;
+      uvs[(i0 + 0) * 2 + 1] = 0.9;
+      uvs[(i0 + 1) * 2] = 0.08;
+      uvs[(i0 + 1) * 2 + 1] = 0.12;
+      uvs[(i0 + 2) * 2] = 0.92;
+      uvs[(i0 + 2) * 2 + 1] = 0.12;
 
       // Face 0 = 大凶 (1/20), Faces 1..19 = 大吉 (19/20)
       const matIndex = f === 0 ? 1 : 0;
@@ -235,21 +315,20 @@ export class RiskyDiceScene {
 
   private createDiceMaterials(finishId: DiceFinish): THREE.MeshStandardMaterial[] {
     const finish = DICE_FINISHES.find((f) => f.id === finishId) ?? DICE_FINISHES[0];
-    const dajiTex = createFaceTexture("大吉", finish.bodyHex, finish.textHex, finish.edgeHex, false);
-    const daxiongTex = createFaceTexture("大凶", "#3D0A0E", "#FF4D4D", "#FF3B30", true);
+    const dajiTex = createFaceTexture("大吉", finish.bodyHex, finish.textHex, false);
+    // Authentic Ichiban Kuji look: 大凶 face shares the EXACT same matte body color, only the kanji is red!
+    const daxiongTex = createFaceTexture("大凶", finish.bodyHex, "#DC2626", true);
 
     return [
       new THREE.MeshStandardMaterial({
         map: dajiTex,
-        roughness: 0.32,
-        metalness: 0.22,
+        roughness: 0.46,
+        metalness: 0.12,
       }),
       new THREE.MeshStandardMaterial({
         map: daxiongTex,
-        roughness: 0.28,
-        metalness: 0.3,
-        emissive: new THREE.Color("#4A070A"),
-        emissiveIntensity: 0.45,
+        roughness: 0.46,
+        metalness: 0.12,
       }),
     ];
   }
@@ -261,15 +340,17 @@ export class RiskyDiceScene {
   }
 
   setCameraPreset(preset: CameraPreset, immediate = false): void {
-    const isPortrait = (this.container.clientWidth || window.innerWidth) < (this.container.clientHeight || window.innerHeight);
-    const distScale = isPortrait ? 1.28 : 1.0;
+    const isPortrait =
+      (this.container.clientWidth || window.innerWidth) < (this.container.clientHeight || window.innerHeight);
+    const distScale = isPortrait ? 1.32 : 1.0;
 
     if (preset === "top") {
-      this.cameraTargetPos.set(0, 8.6 * distScale, 1.4 * distScale);
+      this.cameraTargetPos.set(0, 12.8 * distScale, 2.2 * distScale);
     } else if (preset === "close") {
-      this.cameraTargetPos.set(0, 3.8 * distScale, 4.8 * distScale);
+      this.cameraTargetPos.set(0, 4.8 * distScale, 6.2 * distScale);
     } else {
-      this.cameraTargetPos.set(0, 5.2 * distScale, 7.2 * distScale);
+      // Wide enough to clearly showcase the large octagonal dice tray underneath
+      this.cameraTargetPos.set(0, 7.6 * distScale, 10.6 * distScale);
     }
 
     if (immediate) {
@@ -298,7 +379,6 @@ export class RiskyDiceScene {
     this.targetOutcome = outcome;
     this.startQuat.copy(this.diceMesh.quaternion);
 
-    // Align target face normal directly upward (+Y) so player clearly reads 大吉 or 大凶
     const targetNormal = outcome === "daxiong" ? this.daxiongNormal : this.dajiNormal;
     const up = new THREE.Vector3(0, 1, 0);
     this.endQuat.setFromUnitVectors(targetNormal, up);
@@ -322,56 +402,49 @@ export class RiskyDiceScene {
     const now = performance.now();
     const tSec = now * 0.001;
 
-    // Smooth camera interpolation
     this.camera.position.lerp(this.cameraTargetPos, 0.08);
     this.camera.lookAt(this.cameraLookAt);
 
-    // Rotate subtle Nen aura ring
-    this.auraRing.rotation.z = tSec * 0.22;
+    this.auraRing.rotation.z = tSec * 0.16;
 
     if (this.phase === "idle_held") {
-      this.diceGroup.position.set(0, 1.55 + Math.sin(tSec * 2.1) * 0.14, 0);
-      this.diceMesh.rotation.y += 0.008;
-      this.diceMesh.rotation.x += 0.004;
+      this.diceGroup.position.set(0, 1.85 + Math.sin(tSec * 2.1) * 0.15, 0);
+      this.diceMesh.rotation.y += 0.007;
+      this.diceMesh.rotation.x += 0.0035;
     } else if (this.phase === "lifting") {
       const elapsed = Math.min(1, (now - this.animStart) / 360);
-      this.diceGroup.position.set(
-        Math.sin(tSec * 28) * 0.06,
-        1.55 + elapsed * 1.15,
-        0
-      );
+      this.diceGroup.position.set(Math.sin(tSec * 28) * 0.06, 1.85 + elapsed * 1.25, 0);
       this.diceMesh.rotation.y += 0.14;
       this.diceMesh.rotation.x += 0.09;
     } else if (this.phase === "tossing") {
-      const duration = 1250;
+      const duration = 1280;
       const p = Math.min(1, (now - this.animStart) / duration);
       const restY = 1.08;
 
-      // Multi-bounce vertical trajectory
       let y = restY;
       if (p < 0.52) {
         const u = p / 0.52;
-        y = restY + Math.sin(u * Math.PI) * 3.1;
+        y = restY + Math.sin(u * Math.PI) * 3.4;
       } else if (p < 0.78) {
         if (!this.bouncePlayed[0]) {
           this.bouncePlayed[0] = true;
           diceAudio.playBounce(1.0);
         }
         const u = (p - 0.52) / 0.26;
-        y = restY + Math.sin(u * Math.PI) * 0.95;
+        y = restY + Math.sin(u * Math.PI) * 1.05;
       } else {
         if (!this.bouncePlayed[1]) {
           this.bouncePlayed[1] = true;
           diceAudio.playBounce(0.55);
         }
         const u = (p - 0.78) / 0.22;
-        y = restY + Math.sin(u * Math.PI) * 0.26;
+        y = restY + Math.sin(u * Math.PI) * 0.28;
       }
 
-      const spread = (1 - p) * 0.65;
-      this.diceGroup.position.set(Math.sin(p * 7) * spread, y, Math.cos(p * 6) * spread * 0.5);
+      // Wider roll path inside the larger dice tray
+      const spread = (1 - p) * 1.65;
+      this.diceGroup.position.set(Math.sin(p * 6.5) * spread, y, Math.cos(p * 5.5) * spread * 0.7);
 
-      // Fast spin transitioning smoothly into exact target face quaternion
       if (p < 0.72) {
         this.diceMesh.rotateOnAxis(this.spinAxis, 0.28 * (1 - p * 0.5));
       } else {

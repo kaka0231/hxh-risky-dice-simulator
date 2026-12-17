@@ -15,27 +15,27 @@ export interface DiceFinishOption {
 export const DICE_FINISHES: DiceFinishOption[] = [
   {
     id: "ichiban",
-    label: "一番賞象牙金",
-    swatch: "#EAE0C8",
-    bodyHex: "#EDE4CF",
-    edgeHex: "#C9A14A",
-    textHex: "#1E162B",
+    label: "一番賞原版黑",
+    swatch: "#1F2126",
+    bodyHex: "#1F2126",
+    edgeHex: "#2F323A",
+    textHex: "#F4F4F0",
   },
   {
     id: "greed",
     label: "G.I. 翡翠金",
-    swatch: "#176B53",
+    swatch: "#145342",
     bodyHex: "#145342",
     edgeHex: "#E8C36A",
     textHex: "#FCE9B5",
   },
   {
     id: "phantom",
-    label: "旅團曜石黑",
-    swatch: "#1E182E",
-    bodyHex: "#1B1528",
-    edgeHex: "#D4AF37",
-    textHex: "#F5D78E",
+    label: "象牙典藏版",
+    swatch: "#EAE0C8",
+    bodyHex: "#EDE4CF",
+    edgeHex: "#C9A14A",
+    textHex: "#1B1528",
   },
 ];
 

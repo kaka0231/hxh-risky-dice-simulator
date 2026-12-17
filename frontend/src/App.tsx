@@ -951,7 +951,7 @@ export default function App() {
               disabled={isBusy}
               className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#5B21B6] text-sm font-extrabold tracking-widest text-[#F4EFE6] shadow-lg border border-[#E8C36A]/45 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60 sm:text-base"
             >
-              {isBusy ? "擲出 No.025 風險骰子中..." : "擲出風險骰子 (空白鍵) · 95% 翻倍 / 5% 即死"}
+              {isBusy ? "擲出風險骰子中..." : "擲出風險骰子"}
             </button>
           </div>
         </div>
