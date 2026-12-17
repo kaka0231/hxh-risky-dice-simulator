@@ -67,16 +67,24 @@ export class RiskyDiceScene {
 
   private phase: RollPhase = "idle_held";
   private animStart = 0;
+  private rollDuration = 1280;
+  private peakHeight = 3.5;
   private targetOutcome: DiceOutcomeType = "daji";
+  private startPos = new THREE.Vector3(0, 2.9, 0);
+  private targetPos = new THREE.Vector3(0, 1.08, 0);
+  private arcControlPos = new THREE.Vector3(0, 1.08, 0);
+  private liftStartPos = new THREE.Vector3(0, 1.85, 0);
   private startQuat = new THREE.Quaternion();
   private endQuat = new THREE.Quaternion();
   private spinAxis = new THREE.Vector3(1, 0.4, 0.2).normalize();
+  private spinSpeed = 0.28;
   private bouncePlayed = [false, false, false];
   private rafId = 0;
   private resizeObserver: ResizeObserver;
 
   private cameraTargetPos = new THREE.Vector3(0, 7.6, 10.6);
   private cameraLookAt = new THREE.Vector3(0, 0.35, 0);
+  private desiredLookAt = new THREE.Vector3(0, 0.35, 0);
 
   private onPhaseChange: (phase: RollPhase) => void;
   private onSettled: () => void;
@@ -365,11 +373,14 @@ export class RiskyDiceScene {
   }
 
   beginLift(): void {
+    this.liftStartPos.copy(this.diceGroup.position);
+    this.desiredLookAt.set(0, 0.35, 0);
     this.setPhase("lifting");
     this.animStart = performance.now();
   }
 
   prepareDice(): void {
+    this.desiredLookAt.set(0, 0.35, 0);
     this.setPhase("idle_held");
     this.rimLight.color.set("#E8C36A");
     (this.auraRing.material as THREE.MeshBasicMaterial).color.set("#E8C36A");
@@ -378,12 +389,40 @@ export class RiskyDiceScene {
   rollDice(outcome: DiceOutcomeType): void {
     this.targetOutcome = outcome;
     this.startQuat.copy(this.diceMesh.quaternion);
+    this.startPos.copy(this.diceGroup.position);
 
+    // Randomize free-fall landing coordinates anywhere inside the octagonal tray (left, right, forward, back)
+    const restY = 1.08;
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 0.55 + Math.random() * 2.85; // stays well inside innerRadius (5.35)
+    const tx = Math.cos(angle) * radius;
+    const tz = Math.sin(angle) * radius;
+    this.targetPos.set(tx, restY, tz);
+
+    // Add a random lateral curve control point for organic free-fall momentum & bounce
+    const perpAngle = angle + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+    const curveOffset = (Math.random() - 0.5) * 1.6;
+    this.arcControlPos.set(
+      (this.startPos.x + tx) * 0.5 + Math.cos(perpAngle) * curveOffset,
+      restY,
+      (this.startPos.z + tz) * 0.5 + Math.sin(perpAngle) * curveOffset
+    );
+
+    // Gently frame the landing area without losing sight of the full tray
+    this.desiredLookAt.set(tx * 0.22, 0.35, tz * 0.22);
+
+    // Align target face normal straight up (+Y) with a random horizontal yaw rotation
     const targetNormal = outcome === "daxiong" ? this.daxiongNormal : this.dajiNormal;
     const up = new THREE.Vector3(0, 1, 0);
-    this.endQuat.setFromUnitVectors(targetNormal, up);
+    const faceUpQuat = new THREE.Quaternion().setFromUnitVectors(targetNormal, up);
+    const randomYawQuat = new THREE.Quaternion().setFromAxisAngle(up, Math.random() * Math.PI * 2);
+    this.endQuat.multiplyQuaternions(randomYawQuat, faceUpQuat);
 
     this.spinAxis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    this.spinSpeed = 0.24 + Math.random() * 0.14;
+    this.peakHeight = 3.0 + Math.random() * 1.15;
+    this.rollDuration = 1160 + Math.random() * 260;
+
     this.bouncePlayed = [false, false, false];
     this.animStart = performance.now();
     this.setPhase("tossing");
@@ -403,50 +442,66 @@ export class RiskyDiceScene {
     const tSec = now * 0.001;
 
     this.camera.position.lerp(this.cameraTargetPos, 0.08);
+    this.cameraLookAt.lerp(this.desiredLookAt, 0.07);
     this.camera.lookAt(this.cameraLookAt);
 
     this.auraRing.rotation.z = tSec * 0.16;
 
     if (this.phase === "idle_held") {
-      this.diceGroup.position.set(0, 1.85 + Math.sin(tSec * 2.1) * 0.15, 0);
+      this.diceGroup.position.lerp(new THREE.Vector3(0, 1.85 + Math.sin(tSec * 2.1) * 0.15, 0), 0.1);
       this.diceMesh.rotation.y += 0.007;
       this.diceMesh.rotation.x += 0.0035;
     } else if (this.phase === "lifting") {
       const elapsed = Math.min(1, (now - this.animStart) / 360);
-      this.diceGroup.position.set(Math.sin(tSec * 28) * 0.06, 1.85 + elapsed * 1.25, 0);
+      const easeOut = 1 - Math.pow(1 - elapsed, 2);
+      const liftX = THREE.MathUtils.lerp(this.liftStartPos.x, 0, easeOut) + Math.sin(tSec * 28) * 0.06;
+      const liftY = THREE.MathUtils.lerp(this.liftStartPos.y, 3.1, easeOut);
+      const liftZ = THREE.MathUtils.lerp(this.liftStartPos.z, 0, easeOut);
+      this.diceGroup.position.set(liftX, liftY, liftZ);
       this.diceMesh.rotation.y += 0.14;
       this.diceMesh.rotation.x += 0.09;
     } else if (this.phase === "tossing") {
-      const duration = 1280;
-      const p = Math.min(1, (now - this.animStart) / duration);
-      const restY = 1.08;
+      const p = Math.min(1, (now - this.animStart) / this.rollDuration);
+      const restY = this.targetPos.y;
+
+      // Realistic decelerating horizontal free-fall + roll along quadratic Bezier path
+      const easeMove = 1 - Math.pow(1 - p, 2.2);
+      const inv = 1 - easeMove;
+      const x =
+        inv * inv * this.startPos.x +
+        2 * inv * easeMove * this.arcControlPos.x +
+        easeMove * easeMove * this.targetPos.x;
+      const z =
+        inv * inv * this.startPos.z +
+        2 * inv * easeMove * this.arcControlPos.z +
+        easeMove * easeMove * this.targetPos.z;
 
       let y = restY;
-      if (p < 0.52) {
-        const u = p / 0.52;
-        y = restY + Math.sin(u * Math.PI) * 3.4;
-      } else if (p < 0.78) {
+      if (p < 0.5) {
+        const u = p / 0.5;
+        // Free-fall parabolic drop from lift height with slight upward toss apex
+        const startDrop = THREE.MathUtils.lerp(this.startPos.y, restY, u * u);
+        y = startDrop + Math.sin(u * Math.PI) * (this.peakHeight * 0.55);
+      } else if (p < 0.77) {
         if (!this.bouncePlayed[0]) {
           this.bouncePlayed[0] = true;
           diceAudio.playBounce(1.0);
         }
-        const u = (p - 0.52) / 0.26;
-        y = restY + Math.sin(u * Math.PI) * 1.05;
+        const u = (p - 0.5) / 0.27;
+        y = restY + Math.sin(u * Math.PI) * (this.peakHeight * 0.3);
       } else {
         if (!this.bouncePlayed[1]) {
           this.bouncePlayed[1] = true;
           diceAudio.playBounce(0.55);
         }
-        const u = (p - 0.78) / 0.22;
-        y = restY + Math.sin(u * Math.PI) * 0.28;
+        const u = (p - 0.77) / 0.23;
+        y = restY + Math.sin(u * Math.PI) * (this.peakHeight * 0.09);
       }
 
-      // Wider roll path inside the larger dice tray
-      const spread = (1 - p) * 1.65;
-      this.diceGroup.position.set(Math.sin(p * 6.5) * spread, y, Math.cos(p * 5.5) * spread * 0.7);
+      this.diceGroup.position.set(x, y, z);
 
       if (p < 0.72) {
-        this.diceMesh.rotateOnAxis(this.spinAxis, 0.28 * (1 - p * 0.5));
+        this.diceMesh.rotateOnAxis(this.spinAxis, this.spinSpeed * (1 - p * 0.45));
       } else {
         const settleU = (p - 0.72) / 0.28;
         this.diceMesh.quaternion.slerp(this.endQuat, Math.min(1, settleU * 0.35 + 0.12));
@@ -457,7 +512,7 @@ export class RiskyDiceScene {
           this.bouncePlayed[2] = true;
           diceAudio.playBounce(0.3);
         }
-        this.diceGroup.position.set(0, restY, 0);
+        this.diceGroup.position.copy(this.targetPos);
         this.diceMesh.quaternion.copy(this.endQuat);
         const accent = this.targetOutcome === "daxiong" ? "#EF4444" : "#E8C36A";
         this.rimLight.color.set(accent);
