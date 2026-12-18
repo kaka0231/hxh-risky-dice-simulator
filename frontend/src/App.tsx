@@ -56,6 +56,23 @@ import {
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 const OAUTH_MERGE_KEY = "risky_dice_oauth_merge_guest_token";
 const OAUTH_STATE_KEY = "risky_dice_oauth_csrf_state";
+const PREFS_KEY = "risky_dice_prefs_v1";
+
+interface SavedPrefs {
+  diceFinish?: DiceFinish;
+  cameraPreset?: CameraPreset;
+  muted?: boolean;
+}
+
+function loadSavedPrefs(): SavedPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as SavedPrefs;
+  } catch {
+    return {};
+  }
+}
 
 const OUTCOME_LABEL: Record<RollOutcome, string> = {
   daji: "大吉",
@@ -128,11 +145,17 @@ export default function App() {
   const [editingName, setEditingName] = useState(false);
   const [newNameInput, setNewNameInput] = useState("");
 
-  // 3D scene & roll state
-  const [diceFinish, setDiceFinish] = useState<DiceFinish>("ichiban");
-  const [cameraPreset, setCameraPreset] = useState<CameraPreset>("angled");
+  // 3D scene & roll state (persisted in localStorage)
+  const [diceFinish, setDiceFinish] = useState<DiceFinish>(() => {
+    const saved = loadSavedPrefs().diceFinish;
+    return saved && DICE_FINISHES.some((f) => f.id === saved) ? saved : "ichiban";
+  });
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>(() => {
+    const saved = loadSavedPrefs().cameraPreset;
+    return saved && CAMERA_PRESETS.some((c) => c.id === saved) ? saved : "angled";
+  });
   const [phase, setPhase] = useState<RollPhase>("idle_held");
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => Boolean(loadSavedPrefs().muted));
   const [dockCollapsed, setDockCollapsed] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 640 : false
   );
@@ -199,6 +222,16 @@ export default function App() {
     }
   }, []);
 
+  // Sync audio mute & persist user preferences to localStorage
+  useEffect(() => {
+    diceAudio.setMuted(muted);
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ diceFinish, cameraPreset, muted }));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [diceFinish, cameraPreset, muted]);
+
   // Pre-warm backend on mount
   useEffect(() => {
     let settled = false;
@@ -212,7 +245,6 @@ export default function App() {
         settled = true;
         window.clearTimeout(slowTimer);
         setServerWaking(false);
-        void fetchLeaderboard(period);
         void api
           .getAuthProviders()
           .then((res) => setProviders(res))
@@ -228,7 +260,6 @@ export default function App() {
       settled = true;
       window.clearTimeout(slowTimer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Refresh OAuth providers when login modal opens
@@ -336,9 +367,12 @@ export default function App() {
       .catch(() => setStoredToken(null));
   }, []);
 
+  // Lazy-load leaderboard only when leaderboard drawer is open
   useEffect(() => {
-    void fetchLeaderboard(period);
-  }, [period, fetchLeaderboard]);
+    if (drawerOpen === "leaderboard") {
+      void fetchLeaderboard(period);
+    }
+  }, [drawerOpen, period, fetchLeaderboard]);
 
   // Lazy-load history only when history drawer is open
   useEffect(() => {
@@ -569,7 +603,9 @@ export default function App() {
     } else {
       diceAudio.playDajiChime(res.current_streak);
     }
-    void fetchLeaderboard(period);
+    if (drawerOpen === "leaderboard") {
+      void fetchLeaderboard(period);
+    }
     if (drawerOpen === "history") {
       void fetchHistory();
     }
@@ -607,13 +643,15 @@ export default function App() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#0D0B14] select-none">
-      {/* Full-viewport 3D Risky Dice Stage */}
+      {/* Full-viewport 3D Risky Dice Stage (click tray to roll) */}
       <RiskyDiceViewport
         ref={viewportRef}
         finish={diceFinish}
         cameraPreset={cameraPreset}
+        disabled={isBusy || Boolean(drawerOpen || loginModalOpen || pwModalOpen || shareCardUrl)}
         onPhaseChange={setPhase}
         onSettled={handleSettled}
+        onStageClick={() => void handleRoll()}
       />
 
       {/* Crimson Death Vignette when Daxiong hits */}
@@ -747,13 +785,46 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => setLoginModalOpen(true)}
-              className="rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#6D28D9]"
-            >
-              登入
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#E8C36A]/20 bg-[#151024] px-2.5 py-1 text-xs text-[#DFD5EE]">
+                {editingName ? (
+                  <form onSubmit={(e) => void handleRenameSubmit(e)}>
+                    <input
+                      type="text"
+                      value={newNameInput}
+                      onChange={(e) => setNewNameInput(e.target.value)}
+                      placeholder="輸入暱稱"
+                      maxLength={32}
+                      autoFocus
+                      onBlur={() => setEditingName(false)}
+                      className="w-24 rounded border border-[#E8C36A] bg-[#0D0B14] px-1.5 py-0.5 text-xs text-[#F4EFE6] focus:outline-none"
+                    />
+                  </form>
+                ) : (
+                  <>
+                    <span className="max-w-[88px] truncate">{user?.display_name ?? "訪客"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewNameInput(user?.display_name ?? "");
+                        setEditingName(true);
+                      }}
+                      title="修改訪客暱稱"
+                      className="text-[#9587B0] hover:text-[#E8C36A]"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoginModalOpen(true)}
+                className="rounded-lg bg-[#7C3AED] px-3.5 py-1.5 text-xs font-bold text-white shadow transition hover:bg-[#6D28D9]"
+              >
+                登入
+              </button>
+            </div>
           )}
         </nav>
       </header>
@@ -785,26 +856,36 @@ export default function App() {
 
         {settledRes && outcomeMeta && (
           <div
-            className={`pointer-events-auto max-w-xl rounded-xl border px-6 py-3.5 text-center shadow-2xl backdrop-blur ${
+            className={`pointer-events-auto relative max-w-lg rounded-xl border px-5 py-2.5 text-center shadow-2xl backdrop-blur ${
               settledRes.is_dead
-                ? "border-red-500/70 bg-[#26090D]/95"
-                : "border-[#E8C36A]/40 bg-[#171224]/92"
+                ? "border-red-500/70 bg-[#26090D]/92"
+                : "border-[#E8C36A]/35 bg-[#171224]/88"
             }`}
             role="status"
             aria-live="polite"
           >
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-              {settledRes.is_dead && <Skull className="h-7 w-7 text-red-500 animate-bounce" />}
+            <button
+              type="button"
+              onClick={() => setSettledRes(null)}
+              aria-label="關閉結果提示"
+              className="absolute right-2.5 top-2.5 text-[#9587B0] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 pr-4">
+              {settledRes.is_dead && <Skull className="h-6 w-6 text-red-500 animate-bounce" />}
               <span
-                className="font-display text-3xl font-black tracking-widest sm:text-4xl"
+                className="font-display text-2xl font-black tracking-widest sm:text-3xl"
                 style={{ color: outcomeMeta.accentHex }}
               >
                 {settledRes.result_label}
               </span>
-              <span className="text-xs text-[#C7BEDB]">{outcomeMeta.alias}</span>
               {settledRes.current_streak > 0 && (
-                <span className="text-xs font-semibold tabular-nums text-[#34D399]">
-                  · {settledRes.current_streak} 連大吉（{formatPrizeMoney(settledRes.prize_money)}）
+                <span
+                  className="text-xs font-semibold tabular-nums text-[#34D399]"
+                  title={formatPrizeMoney(settledRes.prize_money)}
+                >
+                  · {settledRes.current_streak} 連大吉（{formatPrizeMoneyCompact(settledRes.prize_money)}）
                 </span>
               )}
               {settledRes.is_new_personal_best && (
@@ -813,14 +894,16 @@ export default function App() {
                 </span>
               )}
               {settledRes.ended_streak !== null && settledRes.ended_prize_money && (
-                <span className="text-xs text-red-200">
-                  · 死亡結算：{settledRes.ended_streak} 連大吉（最高 {formatPrizeMoney(settledRes.ended_prize_money)}）
+                <span
+                  className="text-xs text-red-200"
+                  title={formatPrizeMoney(settledRes.ended_prize_money)}
+                >
+                  · 死亡結算：{settledRes.ended_streak} 連大吉（最高 {formatPrizeMoneyCompact(settledRes.ended_prize_money)}）
                 </span>
               )}
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#DFD5EE] sm:text-sm">{settledRes.meaning}</p>
 
-            {(settledRes.current_streak >= 10 || (settledRes.ended_streak ?? 0) >= 10) && (
+            {(settledRes.current_streak >= 5 || (settledRes.ended_streak ?? 0) >= 5) && (
               <button
                 type="button"
                 onClick={() =>
@@ -833,7 +916,7 @@ export default function App() {
                     settledRes.created_at
                   )
                 }
-                className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#E8C36A]/60 bg-[#2A1E47] px-4 py-1 text-xs font-bold text-[#FCE9B5] shadow transition hover:bg-[#3A2861]"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#E8C36A]/60 bg-[#2A1E47] px-3.5 py-1 text-xs font-bold text-[#FCE9B5] shadow transition hover:bg-[#3A2861]"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 生成 No.025 認證卡
@@ -854,18 +937,21 @@ export default function App() {
         <div className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-[#E8C36A]/30 bg-[#140F22]/92 p-3.5 shadow-2xl backdrop-blur-md">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#B8A9D1] tabular-nums">
-              <span>
-                目前金額 <strong className="text-[#34D399] text-sm">{formatPrizeMoney(currentPrize)}</strong>
+              <span title={formatPrizeMoney(currentPrize)}>
+                目前金額 <strong className="text-[#34D399] text-sm">{formatPrizeMoneyCompact(currentPrize)}</strong>
               </span>
               <span className="text-[#554970]">→</span>
-              <span>
-                下一擲大吉 <strong className="text-[#E8C36A]">{formatPrizeMoneyCompact(nextPrize)}</strong>
+              <span title={formatPrizeMoney(nextPrize)}>
+                下一擲 <strong className="text-[#E8C36A]">{formatPrizeMoneyCompact(nextPrize)}</strong>
               </span>
               <span className="text-[#554970]">·</span>
               <span>
                 連勝 <strong className="text-[#F4EFE6]">{user?.current_streak ?? 0}</strong> / 最佳{" "}
                 <strong className="text-[#F4EFE6]">{user?.best_streak ?? 0}</strong>
               </span>
+              {(!user || user.is_guest) && (
+                <span className="text-[#E8C36A]/90">（訪客模式・不列入排行榜）</span>
+              )}
             </div>
             <button
               type="button"

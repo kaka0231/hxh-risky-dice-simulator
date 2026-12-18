@@ -12,12 +12,14 @@ export interface RiskyDiceViewportHandle {
 interface RiskyDiceViewportProps {
   finish: DiceFinish;
   cameraPreset: CameraPreset;
+  disabled?: boolean;
   onPhaseChange: (phase: RollPhase) => void;
   onSettled: () => void;
+  onStageClick?: () => void;
 }
 
 export const RiskyDiceViewport = forwardRef<RiskyDiceViewportHandle, RiskyDiceViewportProps>(
-  function RiskyDiceViewport({ finish, cameraPreset, onPhaseChange, onSettled }, ref) {
+  function RiskyDiceViewport({ finish, cameraPreset, disabled, onPhaseChange, onSettled, onStageClick }, ref) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const sceneRef = useRef<RiskyDiceScene | null>(null);
     const onPhaseChangeRef = useRef(onPhaseChange);
@@ -59,6 +61,15 @@ export const RiskyDiceViewport = forwardRef<RiskyDiceViewportHandle, RiskyDiceVi
       []
     );
 
-    return <div ref={containerRef} className="h-full w-full" />;
+    return (
+      <div
+        ref={containerRef}
+        onClick={() => {
+          if (!disabled) onStageClick?.();
+        }}
+        title={disabled ? undefined : "點擊盤面直接擲出風險骰子"}
+        className={`h-full w-full ${disabled ? "cursor-default" : "cursor-pointer"}`}
+      />
+    );
   }
 );

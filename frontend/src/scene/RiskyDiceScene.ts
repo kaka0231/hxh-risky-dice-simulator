@@ -77,7 +77,9 @@ export class RiskyDiceScene {
   private spinAxis = new THREE.Vector3(1, 0.4, 0.2).normalize();
   private angularSpeed = 12;
   private rafId = 0;
+  private isPaused = false;
   private resizeObserver: ResizeObserver;
+  private handleVisibilityChangeBound: () => void;
 
   private cameraTargetPos = new THREE.Vector3(0, 8.2, 11.4);
   private cameraLookAt = new THREE.Vector3(0, 0.6, 0);
@@ -262,6 +264,18 @@ export class RiskyDiceScene {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
+    this.handleVisibilityChangeBound = () => {
+      if (document.visibilityState === "hidden") {
+        this.isPaused = true;
+        cancelAnimationFrame(this.rafId);
+      } else if (this.isPaused) {
+        this.isPaused = false;
+        this.lastFrameTime = performance.now();
+        this.animate();
+      }
+    };
+    document.addEventListener("visibilitychange", this.handleVisibilityChangeBound);
+
     this.animate();
   }
 
@@ -340,7 +354,12 @@ export class RiskyDiceScene {
 
   setFinish(finish: DiceFinish): void {
     const oldMats = Array.isArray(this.diceMesh.material) ? this.diceMesh.material : [this.diceMesh.material];
-    oldMats.forEach((m) => m.dispose());
+    oldMats.forEach((m) => {
+      if ("map" in m && m.map instanceof THREE.Texture) {
+        m.map.dispose();
+      }
+      m.dispose();
+    });
     this.diceMesh.material = this.createDiceMaterials(finish);
   }
 
@@ -433,6 +452,7 @@ export class RiskyDiceScene {
   }
 
   private animate = (): void => {
+    if (this.isPaused) return;
     this.rafId = requestAnimationFrame(this.animate);
     const now = performance.now();
     const dt = Math.min(0.04, Math.max(0.001, (now - (this.lastFrameTime || now)) * 0.001));
@@ -547,8 +567,22 @@ export class RiskyDiceScene {
   };
 
   dispose(): void {
+    this.isPaused = true;
     cancelAnimationFrame(this.rafId);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChangeBound);
     this.resizeObserver.disconnect();
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if ("map" in m && m.map instanceof THREE.Texture) {
+            m.map.dispose();
+          }
+          m.dispose();
+        });
+      }
+    });
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

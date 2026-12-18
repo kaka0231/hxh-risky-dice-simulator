@@ -51,12 +51,12 @@ export const OUTCOME_META: Record<
 > = {
   daji: {
     title: "大吉",
-    alias: "19/20 存活・獎金 ×2",
+    alias: "存活",
     accentHex: "#E8C36A",
   },
   daxiong: {
     title: "大凶",
-    alias: "1/20 死亡・本輪終結",
+    alias: "死亡・本輪終結",
     accentHex: "#EF4444",
   },
 };
