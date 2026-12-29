@@ -52,6 +52,25 @@ function createFaceTexture(
   return tex;
 }
 
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, "rgba(0, 0, 0, 0.72)");
+    grad.addColorStop(0.5, "rgba(0, 0, 0, 0.32)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class RiskyDiceScene {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -59,6 +78,7 @@ export class RiskyDiceScene {
   private camera: THREE.PerspectiveCamera;
   private diceGroup: THREE.Group;
   private diceMesh: THREE.Mesh;
+  private contactShadow: THREE.Mesh;
   private auraRing: THREE.Mesh;
   private rimLight: THREE.PointLight;
 
@@ -70,12 +90,12 @@ export class RiskyDiceScene {
   private lastFrameTime = 0;
   private targetOutcome: DiceOutcomeType = "daji";
   private velocity = new THREE.Vector3();
+  private angVel = new THREE.Vector3();
   private bounceCount = 0;
   private liftStartPos = new THREE.Vector3(0, 1.85, 0);
-  private liftTargetPos = new THREE.Vector3(0, 6.4, 0);
+  private liftTargetPos = new THREE.Vector3(0, 5.6, 0);
   private endQuat = new THREE.Quaternion();
   private spinAxis = new THREE.Vector3(1, 0.4, 0.2).normalize();
-  private angularSpeed = 12;
   private rafId = 0;
   private isPaused = false;
   private resizeObserver: ResizeObserver;
@@ -258,8 +278,21 @@ export class RiskyDiceScene {
 
     this.diceGroup = new THREE.Group();
     this.diceGroup.add(this.diceMesh);
-    this.diceGroup.position.set(0, 1.85, 0);
+    this.diceGroup.position.set(0, 3.8, 0);
     this.scene.add(this.diceGroup);
+
+    // Dynamic ground contact shadow directly beneath the dice (scales & darkens with height)
+    const shadowGeo = new THREE.PlaneGeometry(3.2, 3.2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.45,
+    });
+    this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.set(0, 0.025, 0);
+    this.scene.add(this.contactShadow);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -390,13 +423,13 @@ export class RiskyDiceScene {
 
   beginLift(): void {
     this.liftStartPos.copy(this.diceGroup.position);
-    // Lift to a randomized high midair drop point above the tray
+    // Smoothly lift to a natural overhead release height above the tray
     this.liftTargetPos.set(
-      (Math.random() - 0.5) * 2.2,
-      6.1 + Math.random() * 1.1,
-      (Math.random() - 0.5) * 2.2
+      (Math.random() - 0.5) * 1.9,
+      5.2 + Math.random() * 0.9,
+      (Math.random() - 0.5) * 1.9
     );
-    this.desiredLookAt.set(0, 1.2, 0);
+    this.desiredLookAt.set(0, 1.0, 0);
     this.setPhase("lifting");
     this.animStart = performance.now();
   }
@@ -411,20 +444,20 @@ export class RiskyDiceScene {
   rollDice(outcome: DiceOutcomeType): void {
     this.targetOutcome = outcome;
 
-    // Release from high midair above the tray for genuine gravity free-fall
-    const dropY = Math.max(this.diceGroup.position.y, 6.2);
+    // Release smoothly from overhead in midair (natural gravity hang-time before accelerating down)
+    const dropY = Math.max(this.diceGroup.position.y, 5.2);
     this.diceGroup.position.set(
       this.diceGroup.position.x,
       dropY,
       this.diceGroup.position.z
     );
 
-    // Free-fall initial velocity: pure gravity drop + random horizontal drift (left, right, forward, back)
+    // Natural hand-drop release: gentle horizontal drift in any direction + slight initial vertical freedom
     const driftAngle = Math.random() * Math.PI * 2;
-    const driftSpeed = 1.6 + Math.random() * 4.4;
+    const driftSpeed = 1.4 + Math.random() * 3.8;
     this.velocity.set(
       Math.cos(driftAngle) * driftSpeed,
-      -(0.4 + Math.random() * 1.2),
+      0.4 + Math.random() * 0.9, // brief natural release apex before gravity pulls it down
       Math.sin(driftAngle) * driftSpeed
     );
 
@@ -435,8 +468,15 @@ export class RiskyDiceScene {
     const randomYawQuat = new THREE.Quaternion().setFromAxisAngle(up, Math.random() * Math.PI * 2);
     this.endQuat.multiplyQuaternions(randomYawQuat, faceUpQuat);
 
-    this.spinAxis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-    this.angularSpeed = 10 + Math.random() * 8;
+    // Natural 3D tumble angular velocity (rad/s)
+    this.angVel.set(
+      (Math.random() - 0.5) * 14,
+      (Math.random() - 0.5) * 10,
+      (Math.random() - 0.5) * 14
+    );
+    if (this.angVel.length() < 7) {
+      this.angVel.normalize().multiplyScalar(8 + Math.random() * 4);
+    }
     this.bounceCount = 0;
     this.animStart = performance.now();
     this.lastFrameTime = this.animStart;
@@ -466,47 +506,60 @@ export class RiskyDiceScene {
     this.auraRing.rotation.z = tSec * 0.16;
 
     if (this.phase === "idle_held") {
-      this.diceGroup.position.lerp(new THREE.Vector3(0, 4.2 + Math.sin(tSec * 2.1) * 0.18, 0), 0.08);
-      this.diceMesh.rotation.y += 0.007;
-      this.diceMesh.rotation.x += 0.0035;
+      this.diceGroup.position.lerp(new THREE.Vector3(0, 3.8 + Math.sin(tSec * 1.9) * 0.16, 0), 0.08);
+      this.diceMesh.rotation.y += 0.006;
+      this.diceMesh.rotation.x += 0.003;
     } else if (this.phase === "lifting") {
-      const elapsed = Math.min(1, (now - this.animStart) / 340);
-      const easeOut = 1 - Math.pow(1 - elapsed, 2);
-      const liftX = THREE.MathUtils.lerp(this.liftStartPos.x, this.liftTargetPos.x, easeOut) + Math.sin(tSec * 26) * 0.05;
+      const elapsed = Math.min(1, (now - this.animStart) / 360);
+      const easeOut = 1 - Math.pow(1 - elapsed, 3);
+      const liftX = THREE.MathUtils.lerp(this.liftStartPos.x, this.liftTargetPos.x, easeOut);
       const liftY = THREE.MathUtils.lerp(this.liftStartPos.y, this.liftTargetPos.y, easeOut);
       const liftZ = THREE.MathUtils.lerp(this.liftStartPos.z, this.liftTargetPos.z, easeOut);
       this.diceGroup.position.set(liftX, liftY, liftZ);
-      this.diceMesh.rotation.y += 0.15;
-      this.diceMesh.rotation.x += 0.1;
+      this.diceMesh.rotation.y += dt * 4.2;
+      this.diceMesh.rotation.x += dt * 2.8;
     } else if (this.phase === "tossing") {
-      const GRAVITY = 36.0;
-      const REST_Y = 1.08;
+      const GRAVITY = 24.5; // Natural earthy gravity for visible, weighty free-fall
+      const DICE_INRADIUS = 0.97; // Exact center-to-face distance for r=1.22 icosahedron (flush on felt)
       const TRAY_WALL_RADIUS = 3.95;
 
-      // Real gravity acceleration & position integration
+      // Gravity acceleration & position integration
       this.velocity.y -= GRAVITY * dt;
       this.diceGroup.position.addScaledVector(this.velocity, dt);
 
-      // Floor collision & elastic bounce
-      if (this.diceGroup.position.y <= REST_Y) {
-        this.diceGroup.position.y = REST_Y;
+      // Floor collision & natural damped bounce
+      if (this.diceGroup.position.y <= DICE_INRADIUS) {
+        this.diceGroup.position.y = DICE_INRADIUS;
         const impactSpeed = Math.abs(this.velocity.y);
-        if (impactSpeed > 1.3) {
+        if (impactSpeed > 1.15) {
           this.bounceCount += 1;
-          diceAudio.playBounce(Math.min(1, impactSpeed / 15));
-          const restitution = 0.44 + Math.random() * 0.08;
+          diceAudio.playBounce(Math.min(1, impactSpeed / 13));
+          // Slightly lower restitution on felt for heavier, realistic resin feel
+          const restitution = 0.36 + Math.random() * 0.09;
           this.velocity.y = impactSpeed * restitution;
-          // Felt surface friction + slight organic deflection on bounce
-          this.velocity.x = this.velocity.x * 0.72 + (Math.random() - 0.5) * 0.5;
-          this.velocity.z = this.velocity.z * 0.72 + (Math.random() - 0.5) * 0.5;
-          this.angularSpeed = Math.max(2.5, this.angularSpeed * 0.68);
+
+          // Surface impact friction + slight natural facet kick
+          this.velocity.x = this.velocity.x * 0.74 + (Math.random() - 0.5) * 0.55;
+          this.velocity.z = this.velocity.z * 0.74 + (Math.random() - 0.5) * 0.55;
+
+          // Couple angular velocity toward real rolling direction (omega = up x v / R)
+          const rollOx = this.velocity.z / DICE_INRADIUS;
+          const rollOz = -this.velocity.x / DICE_INRADIUS;
+          this.angVel.x = THREE.MathUtils.lerp(this.angVel.x * 0.7, rollOx, 0.55);
+          this.angVel.z = THREE.MathUtils.lerp(this.angVel.z * 0.7, rollOz, 0.55);
+          this.angVel.y *= 0.65;
         } else {
           this.velocity.y = 0;
-          // Rolling friction on the felt floor
-          const drag = Math.pow(0.05, dt);
+          // Smooth felt rolling deceleration
+          const drag = Math.pow(0.08, dt);
           this.velocity.x *= drag;
           this.velocity.z *= drag;
-          this.angularSpeed *= Math.pow(0.08, dt);
+          // Match rolling rotation directly to ground motion so it never looks like sliding on ice
+          const rollOx = this.velocity.z / DICE_INRADIUS;
+          const rollOz = -this.velocity.x / DICE_INRADIUS;
+          this.angVel.x = THREE.MathUtils.lerp(this.angVel.x, rollOx, Math.min(1, dt * 12));
+          this.angVel.z = THREE.MathUtils.lerp(this.angVel.z, rollOz, Math.min(1, dt * 12));
+          this.angVel.y *= Math.pow(0.08, dt);
         }
       }
 
@@ -519,41 +572,50 @@ export class RiskyDiceScene {
         this.diceGroup.position.z = nz * TRAY_WALL_RADIUS;
         const dot = this.velocity.x * nx + this.velocity.z * nz;
         if (dot > 0) {
-          this.velocity.x = (this.velocity.x - 2 * dot * nx) * 0.62;
-          this.velocity.z = (this.velocity.z - 2 * dot * nz) * 0.62;
+          this.velocity.x = (this.velocity.x - 2 * dot * nx) * 0.58;
+          this.velocity.z = (this.velocity.z - 2 * dot * nz) * 0.58;
+          // Reverse rolling spin on wall rebound
+          this.angVel.x = this.velocity.z / DICE_INRADIUS;
+          this.angVel.z = -this.velocity.x / DICE_INRADIUS;
           diceAudio.playBounce(Math.min(0.85, dot / 8));
         }
       }
 
-      // Gently track the dice while keeping the full octagonal tray in frame
+      // Gently frame the landing area while keeping the full octagonal tray in view
       this.desiredLookAt.set(
         this.diceGroup.position.x * 0.22,
-        0.55,
+        0.52,
         this.diceGroup.position.z * 0.22
       );
 
-      // Tumble freely in midair & early bounces, then smoothly settle onto target face
+      // Integrate 3D world-space angular velocity
+      const omegaMag = this.angVel.length();
+      if (omegaMag > 0.001) {
+        this.spinAxis.copy(this.angVel).divideScalar(omegaMag);
+        const stepQuat = new THREE.Quaternion().setFromAxisAngle(this.spinAxis, omegaMag * dt);
+        this.diceMesh.quaternion.premultiply(stepQuat);
+      }
+
+      // Progressive, gentle settle onto target flat face as energy dissipates (no sudden snap!)
       const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
       const elapsedSec = (now - this.animStart) * 0.001;
-      const shouldAlign = this.bounceCount >= 2 || (this.bounceCount >= 1 && this.velocity.y <= 0 && elapsedSec > 0.75);
-
-      if (!shouldAlign) {
-        this.diceMesh.rotateOnAxis(this.spinAxis, this.angularSpeed * dt);
-      } else {
-        const slerpRate = Math.min(1, dt * 8.5);
-        this.diceMesh.quaternion.slerp(this.endQuat, slerpRate);
+      if (this.bounceCount >= 2 || (this.bounceCount >= 1 && this.velocity.y <= 0.1 && elapsedSec > 0.85)) {
+        const speedFactor = THREE.MathUtils.clamp(1 - horizSpeed / 3.2, 0.12, 1);
+        const settleRate = Math.min(1, dt * (2.2 + speedFactor * 6.5));
+        this.diceMesh.quaternion.slerp(this.endQuat, settleRate);
       }
 
       const angleRemaining = this.diceMesh.quaternion.angleTo(this.endQuat);
       const isAtRest =
-        this.diceGroup.position.y <= REST_Y + 0.01 &&
-        Math.abs(this.velocity.y) < 0.05 &&
-        horizSpeed < 0.14 &&
-        angleRemaining < 0.04;
+        this.diceGroup.position.y <= DICE_INRADIUS + 0.01 &&
+        Math.abs(this.velocity.y) < 0.04 &&
+        horizSpeed < 0.12 &&
+        angleRemaining < 0.035;
 
-      if (isAtRest || elapsedSec > 2.8) {
-        this.diceGroup.position.y = REST_Y;
+      if (isAtRest || elapsedSec > 3.1) {
+        this.diceGroup.position.y = DICE_INRADIUS;
         this.velocity.set(0, 0, 0);
+        this.angVel.set(0, 0, 0);
         this.diceMesh.quaternion.copy(this.endQuat);
         const accent = this.targetOutcome === "daxiong" ? "#EF4444" : "#E8C36A";
         this.rimLight.color.set(accent);
@@ -562,6 +624,13 @@ export class RiskyDiceScene {
         this.onSettled();
       }
     }
+
+    // Update dynamic ground contact shadow based on dice position & altitude
+    const altitude = Math.max(0, this.diceGroup.position.y - 0.97);
+    const shadowScale = 0.88 + Math.min(1.1, altitude * 0.14);
+    this.contactShadow.position.set(this.diceGroup.position.x, 0.025, this.diceGroup.position.z);
+    this.contactShadow.scale.set(shadowScale, shadowScale, 1);
+    (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.14, 0.72 - altitude * 0.1);
 
     this.renderer.render(this.scene, this.camera);
   };
